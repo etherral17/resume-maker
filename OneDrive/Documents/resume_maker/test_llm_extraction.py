@@ -84,18 +84,22 @@ def main():
     try:
         heuristic_result = parse_resume_text(SAMPLE_RESUME)
         heuristic_score = score_candidate_resume(heuristic_result)
-        print(f"Score: {heuristic_score}/100")
-        print(f"Name: {heuristic_result.personal.name}")
-        print(f"Email: {heuristic_result.personal.email}")
-        print(f"Phone: {heuristic_result.personal.phone}")
-        print(f"Skills Count: {len(heuristic_result.skills)}")
-        print(f"Experience Count: {len(heuristic_result.experience)}")
-        print(f"Education Count: {len(heuristic_result.education)}")
-        if heuristic_result.summary:
-            print(f"Summary: {heuristic_result.summary[:100]}...")
+        print(f"✅ Score: {heuristic_score}/100")
+        personal = heuristic_result.get("personal", {})
+        print(f"Name: {personal.get('name', 'N/A')}")
+        print(f"Email: {personal.get('email', 'N/A')}")
+        print(f"Phone: {personal.get('phone', 'N/A')}")
+        print(f"Skills Count: {len(heuristic_result.get('skills', []))}")
+        print(f"Experience Count: {len(heuristic_result.get('experience', []))}")
+        print(f"Education Count: {len(heuristic_result.get('education', []))}")
+        summary = heuristic_result.get('summary', '')
+        if summary:
+            print(f"Summary: {summary[:100]}...")
         print()
     except Exception as e:
         print(f"❌ Heuristic extraction failed: {e}")
+        import traceback
+        traceback.print_exc()
         print()
     
     # Test 2: LLM Extraction
@@ -105,43 +109,60 @@ def main():
     try:
         print("Calling LLM API... (this may take 10-20 seconds)")
         llm_result = llm_extract_resume(SAMPLE_RESUME)
-        llm_score = score_candidate_resume(llm_result)
-        print(f"✅ LLM Extraction successful!")
-        print(f"Score: {llm_score}/100")
-        print(f"Name: {llm_result.personal.name}")
-        print(f"Email: {llm_result.personal.email}")
-        print(f"Phone: {llm_result.personal.phone}")
-        print(f"Title: {llm_result.personal.title}")
-        print(f"Skills Count: {len(llm_result.skills)}")
-        print(f"Experience Count: {len(llm_result.experience)}")
-        print(f"Education Count: {len(llm_result.education)}")
-        if llm_result.summary:
-            print(f"Summary: {llm_result.summary[:100]}...")
-        print()
         
-        # Show extracted skills
-        print("Extracted Skills:")
-        for skill_group in llm_result.skills:
-            skills = ", ".join(skill_group.skills[:5])
-            if len(skill_group.skills) > 5:
-                skills += f", ... (+{len(skill_group.skills)-5} more)"
-            print(f"  - {skill_group.category}: {skills}")
-        print()
-        
-        # Show extracted experience
-        print("Extracted Experience:")
-        for exp in llm_result.experience:
-            dates = f"{exp.start_date}"
-            if exp.end_date and exp.end_date != "Present":
-                dates += f" - {exp.end_date}"
-            print(f"  - {exp.title} at {exp.company} ({dates})")
-            if exp.bullets:
-                for bullet in exp.bullets[:2]:
-                    print(f"    • {bullet.text[:60]}...")
-        print()
+        if llm_result is None:
+            print("❌ LLM returned None - API key may be invalid or request failed")
+            print()
+        else:
+            llm_score = score_candidate_resume(llm_result)
+            print(f"✅ LLM Extraction successful!")
+            print(f"Score: {llm_score}/100")
+            personal = llm_result.get("personal", {})
+            print(f"Name: {personal.get('name', 'N/A')}")
+            print(f"Email: {personal.get('email', 'N/A')}")
+            print(f"Phone: {personal.get('phone', 'N/A')}")
+            print(f"Title: {personal.get('title', 'N/A')}")
+            skills = llm_result.get('skills', [])
+            print(f"Skills Groups: {len(skills)}")
+            print(f"Experience Count: {len(llm_result.get('experience', []))}")
+            print(f"Education Count: {len(llm_result.get('education', []))}")
+            summary = llm_result.get('summary', '')
+            if summary:
+                print(f"Summary: {summary[:100]}...")
+            print()
+            
+            # Show extracted skills
+            print("Extracted Skills:")
+            for skill_group in skills:
+                category = skill_group.get("category", "Unknown")
+                items = skill_group.get("items", [])
+                skills_str = ", ".join(items[:5])
+                if len(items) > 5:
+                    skills_str += f", ... (+{len(items)-5} more)"
+                print(f"  - {category}: {skills_str}")
+            print()
+            
+            # Show extracted experience
+            print("Extracted Experience:")
+            for exp in llm_result.get('experience', []):
+                title = exp.get('title', 'Unknown')
+                company = exp.get('company', 'Unknown')
+                start = exp.get('start', '')
+                end = exp.get('end', '')
+                dates = f"{start}" if start else ""
+                if end and end != "Present":
+                    dates += f" - {end}"
+                print(f"  - {title} at {company} ({dates})")
+                for bullet in exp.get('bullets', [])[:2]:
+                    bullet_text = bullet.get('text', '') if isinstance(bullet, dict) else bullet
+                    if bullet_text:
+                        print(f"    • {bullet_text[:60]}...")
+            print()
         
     except Exception as e:
         print(f"❌ LLM extraction failed: {e}")
+        import traceback
+        traceback.print_exc()
         print("Make sure your API key is valid and you have credits")
         print()
     

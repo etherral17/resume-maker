@@ -7,6 +7,7 @@ import yaml
 
 from ai_optimizer import improve_bullet, optimize_summary
 from jd_matcher import compare_resume_to_job
+from latex_editor import compare_templates, show_latex_editor, show_latex_snippets, show_latex_validation
 from renderers import build_template_summary, generate_latex_resume, render_pdf_bytes
 from resume_parser import parse_multiple_resumes
 from resume_schema import sample_resume
@@ -130,7 +131,7 @@ with st.sidebar:
 resume = st.session_state.resume
 
 with st.container():
-    tabs = st.tabs(["📥 Import", "👤 Profile", "💼 Experience", "🛠️ Skills", "🚀 Projects", "🎓 Education", "🤖 AI & JD", "👁️ Preview"])
+    tabs = st.tabs(["📥 Import", "👤 Profile", "💼 Experience", "🛠️ Skills", "🚀 Projects", "🎓 Education", "🤖 AI & JD", "� LaTeX", "�👁️ Preview"])
 
     with tabs[0]:
         st.subheader("Resume Ingestion & Extraction")
@@ -320,6 +321,26 @@ with st.container():
                 st.info(enhanced)
 
     with tabs[7]:
+        st.subheader("📝 LaTeX Document Editor")
+        
+        # Sub-tabs for LaTeX editor features
+        latex_subtabs = st.tabs(["✏️ Editor", "🔍 Validation", "📚 Snippets", "📊 Comparison"])
+        
+        with latex_subtabs[0]:
+            show_latex_editor(resume, st.session_state.template)
+        
+        with latex_subtabs[1]:
+            st.write("**LaTeX Code Validation**")
+            latex_code = generate_latex_resume(resume, st.session_state.template)
+            show_latex_validation(latex_code)
+        
+        with latex_subtabs[2]:
+            show_latex_snippets()
+        
+        with latex_subtabs[3]:
+            compare_templates(resume)
+    
+    with tabs[8]:
         st.subheader("Live Preview")
         
         col_preview_opts = st.columns([1, 1, 1])

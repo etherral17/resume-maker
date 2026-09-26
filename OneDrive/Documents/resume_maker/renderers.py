@@ -9,6 +9,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, ListFlowable, ListItem, KeepTogether
 
+from latex_templates import get_latex_for_template
+
 
 def build_template_summary(resume: dict, template: str) -> str:
     personal = resume.get("personal", {})
@@ -55,55 +57,12 @@ def build_template_summary(resume: dict, template: str) -> str:
     return "\n".join(lines)
 
 
-def generate_latex_resume(resume: dict, template: str = "ats_classic") -> str:
-    personal = resume.get("personal", {})
-    summary = resume.get("summary", "")
-    name = personal.get("name", "Your Name")
-    title = personal.get("title", "Your Title")
-
-    lines = [
-        "\\documentclass[11pt]{article}",
-        "\\usepackage[margin=0.75in]{geometry}",
-        "\\usepackage{enumitem}",
-        "\\usepackage{hyperref}",
-        "\\usepackage[T1]{fontenc}",
-        "\\usepackage[utf8]{inputenc}",
-        "\\pagestyle{empty}",
-        "\\begin{document}",
-        "\\section*{\\textbf{" + name + "}}",
-        f"\\textit{{{title}}}\\\\",
-        f"{personal.get('email', '')} | {personal.get('phone', '')} | {personal.get('location', '')}\\\\",
-        f"\\href{{{personal.get('website', '')}}}{{website}} | \\href{{{personal.get('linkedin', '')}}}{{linkedin}} | \\href{{{personal.get('github', '')}}}{{github}}",
-        "",
-        "\\section*{Summary}",
-        summary,
-    ]
-
-    lines.append("\\section*{Skills}")
-    for skill_group in resume.get("skills", []):
-        items = ", ".join(skill_group.get("items", []))
-        lines.append(f"\\textbf{{{skill_group.get('category', 'Skills')}}}: {items}\\\\")
-
-    lines.append("\\section*{Experience}")
-    for exp in resume.get("experience", []):
-        lines.append(f"\\textbf{{{exp.get('title', '')}}} -- {exp.get('company', '')} \\hfill {exp.get('start', '')} - {exp.get('end', '')}\\\\")
-        lines.append(f"\\textit{{{exp.get('location', '')}}}\\\\")
-        for bullet in exp.get("bullets", []):
-            lines.append(f"\\begin{{itemize}}[leftmargin=*]")
-            lines.append(f"\\item {bullet.get('text', '')}")
-            lines.append("\\end{itemize}")
-    
-    lines.append("\\section*{Projects}")
-    for project in resume.get("projects", []):
-        lines.append(f"\\textbf{{{project.get('name', '')}}}: {project.get('description', '')}\\\\")
-        if project.get("technologies"):
-            lines.append(f"Technologies: {', '.join(project.get('technologies', []))}\\\\")
-
-    lines.extend(["\\end{document}"])
-    return "\n".join(lines)
+def generate_latex_resume(resume: dict, template: str = "ATS Classic") -> str:
+    """Generate LaTeX resume code using template system"""
+    return get_latex_for_template(resume, template)
 
 
-def render_pdf_bytes(resume: dict, template: str = "ats_classic") -> bytes:
+def render_pdf_bytes(resume: dict, template: str = "ATS Classic") -> bytes:
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=LETTER, leftMargin=0.65 * inch, rightMargin=0.65 * inch, topMargin=0.7 * inch, bottomMargin=0.7 * inch)
     styles = {
