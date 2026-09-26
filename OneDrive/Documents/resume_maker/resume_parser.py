@@ -1,0 +1,389 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+from typing import Any, Dict, List
+
+import requests
+from docx import Document
+from pypdf import PdfReader
+
+
+TECH_SKILLS = {
+    "python", "sql", "aws", "azure", "gcp", "docker", "kubernetes", "terraform",
+    "pytorch", "tensorflow", "keras", "sklearn", "pandas", "numpy", "spark", "hadoop",
+    "llm", "rag", "langchain", "langgraph", "faiss", "vector database", "redis",
+    "javascript", "typescript", "react", "nodejs", "java", "c++", "go", "rust",
+    "mlflow", "airflow", "dbt", "snowflake", "postgres", "mysql", "mongodb",
+    "nlp", "computer vision", "deep learning", "data science", "statistics", "product analytics"
+}
+
+
+def normalize_text(raw: str) -> str:
+    return re.sub(r"\s+", " ", raw or "").strip()
+
+
+def extract_email(text: str) -> str:
+    match = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
+    return match.group(0) if match else ""
+
+
+def extract_phone(text: str) -> str:
+    match = re.search(r"(?:\+?\d[\d\s().-]{7,}\d)", text)
+    return match.group(0).strip() if match else ""
+
+
+def extract_links(text: str) -> Dict[str, str]:
+    links = {"linkedin": "", "github": "", "website": ""}
+    patterns = {
+        "linkedin": r"https?://(?:www\.)?linkedin\.com/in/[A-Za-z0-9\-_./?=]+",
+        "github": r"https?://(?:www\.)?github\.com/[A-Za-z0-9\-_./?=]+",
+        "website": r"https?://[^\s]+",
+    }
+    for key, pattern in patterns.items():
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            links[key] = match.group(0)
+    return links
+
+
+def extract_name(text: str) -> str:
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    for line in lines[:20]:
+        if re.search(r"@|\d|https?://", line):
+            continue
+        if len(line.split()) <= 10:
+            if not line.lower().startswith(("experience", "education", "skills", "projects", "summary")):
+                return line
+    return ""
+
+
+def extract_summary(text: str) -> str:
+    blocks = re.split(r"\n\s*\n", text)
+    for block in blocks:
+        short = normalize_text(block)
+        if len(short) > 40 and len(short) < 500:
+            if not re.search(r"(?:experience|education|skills|projects|contact)", short.lower()):
+                return short
+    return ""
+
+
+def extract_skills(text: str) -> List[str]:
+    found = []
+    lower_text = text.lower()
+    for skill in sorted(TECH_SKILLS, key=len, reverse=True):
+        if skill in lower_text:
+            found.append(skill)
+    if not found:
+        extra = re.findall(r"\b[A-Z][A-Za-z0-9+./#-]{2,}\b", text)
+        found = [item.strip() for item in extra[:10]]
+    return list(dict.fromkeys(found))
+
+
+def parse_experience_from_text(text: str) -> List[Dict[str, Any]]:
+    entries: List[Dict[str, Any]] = []
+    blocks = re.split(
+        r"(?=\b(?:[A-Z][A-Za-z]+|[A-Z]{2,})\s+(?:Engineer|Developer|Manager|Analyst|Scientist|Lead|Researcher|Consultant|Intern|Associate)\b)",
+        text,
+    )
+    for block in blocks:
+        block = block.strip()
+        if not block or len(block.split()) < 5:
+            continue
+        company = ""
+        title = ""
+        date = ""
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if lines:
+            first = lines[0]
+            date_match = re.search(r"(\d{4}|\d{4}-\d{2}|Present|Current|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[^\n]*", first)
+            if date_match:
+                date = date_match.group(0)
+            title_match = re.search(r"([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,4})", first)
+            if title_match:
+                title = title_match.group(1)
+            if "@" in first:
+                company = first.split("@")[-1].strip() if "@" in first else ""
+            else:
+                company = re.sub(r"\b(?:Engineer|Developer|Manager|Analyst|Scientist|Lead|Researcher|Consultant|Intern|Associate)\b.*", "", first).strip()
+
+        bullets = []
+        for ln in lines[1:]:
+            if len(ln) < 15:
+                continue
+            bullet = re.sub(r"^[\-•*\d\.\)]\s*", "", ln)
+            if bullet:
+                bullets.append({"text": bullet, "technologies": []})
+
+        if title or company or bullets:
+            entries.append({
+                "company": company or "Organization",
+                "title": title or "Professional",
+                "location": "",
+                "start": date or "",
+                "end": "Present",
+                "bullets": bullets[:5],
+            })
+    return entries[:5]
+
+
+def parse_education_from_text(text: str) -> List[Dict[str, str]]:
+    entries = []
+    for line in text.splitlines():
+        line = line.strip()
+        if re.search(r"(B\.Tech|B\.E|M\.Tech|MS|MBA|BS|PhD|M\.Sc|Bachelor|Master|Doctorate|University|College|Institute)", line, re.IGNORECASE):
+            entries.append({
+                "institution": line,
+                "degree": "",
+                "field": "",
+                "start": "",
+                "end": "",
+            })
+    return entries[:5]
+
+
+def parse_resume_text(text: str) -> Dict[str, Any]:
+    if not text:
+        return {"personal": {}, "summary": "", "skills": [], "experience": [], "education": [], "projects": []}
+
+    links = extract_links(text)
+    personal = {
+        "name": extract_name(text) or "Your Name",
+        "title": "Technical Professional",
+        "email": extract_email(text),
+        "phone": extract_phone(text),
+        "location": "",
+        "website": links.get("website", ""),
+        "linkedin": links.get("linkedin", ""),
+        "github": links.get("github", ""),
+    }
+
+    skills = extract_skills(text)
+    summary = extract_summary(text)
+    experience = parse_experience_from_text(text)
+    education = parse_education_from_text(text)
+
+    return {
+        "personal": personal,
+        "summary": summary or "Experienced technical professional with a strong background in solving real-world engineering and product problems.",
+        "skills": [{"category": "Core Skills", "items": skills[:15]}],
+        "experience": experience or [{
+            "company": "Organization",
+            "title": "Technical Professional",
+            "location": "",
+            "start": "",
+            "end": "Present",
+            "bullets": [{"text": "Describe the role and measurable impact in more detail.", "technologies": []}],
+        }],
+        "education": education or [{
+            "institution": "University",
+            "degree": "",
+            "field": "",
+            "start": "",
+            "end": "",
+        }],
+        "projects": [],
+        "certifications": [],
+        "languages": [],
+    }
+
+
+def extract_text_from_file(uploaded_file) -> str:
+    name = getattr(uploaded_file, "name", "")
+    suffix = name.lower().split(".")[-1] if "." in name else ""
+    raw = uploaded_file.read()
+
+    if suffix == "txt":
+        return raw.decode("utf-8", errors="ignore")
+
+    if suffix == "pdf":
+        reader = PdfReader(io.BytesIO(raw))
+        pages = []
+        for page in reader.pages:
+            text = page.extract_text() or ""
+            pages.append(text)
+        return "\n".join(pages)
+
+    if suffix == "docx":
+        file_obj = io.BytesIO(raw)
+        doc = Document(file_obj)
+        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+        return "\n".join(paragraphs)
+
+    if suffix in {"md", "rst", "html"}:
+        try:
+            return raw.decode("utf-8", errors="ignore")
+        except Exception:
+            return str(raw)
+
+    return raw.decode("utf-8", errors="ignore")
+
+
+def score_candidate_resume(resume: Dict[str, Any]) -> float:
+    score = 0.0
+    personal = resume.get("personal", {})
+    if personal.get("name"):
+        score += 12
+    if personal.get("email"):
+        score += 8
+    if personal.get("phone"):
+        score += 6
+    if personal.get("linkedin") or personal.get("github") or personal.get("website"):
+        score += 6
+    if resume.get("summary"):
+        score += 12
+    skills = resume.get("skills", [])
+    if isinstance(skills, list):
+        score += min(len(skills) * 3, 18)
+        for group in skills:
+            if isinstance(group, dict):
+                score += min(len(group.get("items", [])) * 0.5, 8)
+    experience = resume.get("experience", [])
+    if isinstance(experience, list):
+        score += min(len(experience) * 8, 30)
+    education = resume.get("education", [])
+    if isinstance(education, list):
+        score += min(len(education) * 5, 18)
+    if resume.get("projects"):
+        score += 10
+    if resume.get("certifications"):
+        score += 5
+    if resume.get("languages"):
+        score += 3
+    return round(score, 2)
+
+
+def _clean_json_response(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        text = text[start:end + 1]
+    return text
+
+
+def _llm_call(messages: List[Dict[str, str]]) -> str | None:
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return None
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    try:
+        response = requests.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "messages": messages,
+                "temperature": 0.1,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        return payload["choices"][0]["message"]["content"]
+    except Exception:
+        return None
+
+
+def llm_extract_resume(resume_text: str) -> Dict[str, Any] | None:
+    if not resume_text or not os.getenv("OPENAI_API_KEY"):
+        return None
+
+    prompt = """
+You are a resume extraction engine. Extract the most complete and accurate structured resume JSON possible from the provided resume text.
+
+Return ONLY valid JSON in this shape:
+{
+  "personal": {
+    "name": "",
+    "title": "",
+    "email": "",
+    "phone": "",
+    "location": "",
+    "website": "",
+    "linkedin": "",
+    "github": ""
+  },
+  "summary": "",
+  "skills": [{"category": "", "items": ["..."]}]},
+  "experience": [{"company": "", "title": "", "location": "", "start": "", "end": "", "bullets": [{"text": "", "technologies": []}]}],
+  "education": [{"institution": "", "degree": "", "field": "", "start": "", "end": ""}]},
+  "projects": [{"name": "", "description": "", "technologies": []}]},
+  "certifications": [""],
+  "languages": [""],
+  "achievements": [""],
+  "publications": [""]
+}
+
+Rules:
+- Do not invent facts not present in the resume.
+- Keep dates, titles, and skills as they appear.
+- Prefer concise but useful bullet points.
+- If some fields are missing, use empty strings or empty arrays rather than guessed content.
+- Use only standard JSON, no markdown blocks.
+"""
+
+    message = _llm_call([
+        {"role": "system", "content": "You are a precise resume parser and JSON extractor."},
+        {"role": "user", "content": f"{prompt}\n\nRESUME TEXT:\n{resume_text[:30000]}"},
+    ])
+    if not message:
+        return None
+
+    try:
+        cleaned = _clean_json_response(message)
+        payload = json.loads(cleaned)
+        return payload
+    except Exception:
+        return None
+
+
+def parse_multiple_resumes(files: List[Any], raw_text: str = "") -> Dict[str, Any]:
+    combined = []
+    for file in files or []:
+        if file is None:
+            continue
+        text = extract_text_from_file(file)
+        if text.strip():
+            combined.append(text)
+
+    if raw_text.strip():
+        combined.append(raw_text)
+
+    if not combined:
+        empty = parse_resume_text("")
+        return {"best": empty, "candidates": {"heuristic": empty}, "selected_key": "heuristic"}
+
+    merged = "\n\n".join(combined)
+    heuristic = parse_resume_text(merged)
+    candidates: Dict[str, Any] = {"heuristic": heuristic}
+
+    llm_result = llm_extract_resume(merged)
+    if llm_result:
+        candidates["llm"] = llm_result
+
+    if len(candidates) == 1:
+        selected_key = "heuristic"
+    else:
+        heuristic_score = score_candidate_resume(heuristic)
+        llm_score = score_candidate_resume(llm_result)
+        selected_key = "llm" if llm_score >= heuristic_score else "heuristic"
+
+    return {
+        "best": candidates[selected_key],
+        "candidates": candidates,
+        "selected_key": selected_key,
+        "scores": {
+            key: score_candidate_resume(value) for key, value in candidates.items()
+        },
+    }
