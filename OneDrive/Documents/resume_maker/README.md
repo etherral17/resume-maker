@@ -1,127 +1,30 @@
-# Resume Engineering Platform: LLM-Enhanced Resume Extraction
+# Resume Studio
 
-## Setup
+A local-first Vite application for building concise, tailored, ATS-conscious resumes and exporting clean LaTeX source. The workflow follows the project notes and prior resume discussions: preserve user-provided facts, avoid invented metrics, keep an eye on length, and tailor the wording to each role.
 
-```bash
-# 1. Install dependencies
-pip install -r requirements.txt
+## Run locally
 
-# 2. Set OpenAI API key (or compatible provider)
-export OPENAI_API_KEY=sk-...
-# Optional: Use different LLM provider
-export OPENAI_BASE_URL=https://api.anthropic.com/v1
-export OPENAI_MODEL=claude-opus-4-1
-
-# 3. Run the app
-streamlit run app.py
-```
-
-## Features
-
-### Resume Ingestion & Extraction
-- **Multi-format upload**: .txt, .pdf, .docx, .md
-- **Dual extraction**: Heuristic (rule-based) + LLM-powered parsing
-- **Comparison panel**: See both extractions side-by-side with quality scores
-- **Smart selection**: App auto-recommends the best result
-- **Manual override**: Choose the extraction that works best for you
-
-### Heuristic Extraction
-- Regex-based name, email, phone extraction
-- Keyword matching for technical skills (60+ predefined)
-- Experience and education section splitting
-- Date and company detection
-
-### LLM Extraction (Optional)
-- Full-context resume understanding
-- Structured JSON output
-- Constraint-based: No fabrication of facts
-- Scoring system to compare against heuristic
-
-### Score Function
-Evaluates each extracted resume on:
-- Personal info completeness (name, email, phone, social links)
-- Summary quality
-- Skills categorization
-- Experience entries and bullets
-- Education
-- Projects, certifications, languages
-- Achievements and publications
-
-### Resume Builder
-- **Live editing**: Profile, experience, skills, projects, education
-- **Data grid UI**: `st.data_editor` for easy bulk edits
-- **Template selection**: ATS, Modern, Technical, Academic, Executive
-
-### AI & Matching
-- **Job Description matching**: Keyword extraction and coverage analysis
-- **Bullet optimization**: Heuristic-based text improvement
-- **Summary enhancement**: Quick improvements to professional summary
-
-### Export
-- **PDF** via ReportLab
-- **LaTeX** (raw template)
-- **JSON** (canonical schema)
-- **YAML** (for version control)
-
-## Architecture
-
-```
-resume_parser.py
-├── Heuristic extraction (regex, keyword matching)
-├── LLM extraction (OpenAI/Claude)
-├── Score function
-└── Multi-candidate selection
-
-app.py (Streamlit UI)
-├── Import & Parse tab
-│   ├── File upload
-│   ├── Text paste
-│   ├── Run both parsers
-│   └── Compare + select best
-├── Profile, Experience, Skills, Projects, Education tabs
-├── AI & JD matching
-└── Preview & Export
-
-renderers.py
-├── Template preview (markdown)
-├── PDF generation (ReportLab)
-├── LaTeX generation
-
-jd_matcher.py
-├── Keyword extraction
-└── Resume ↔ JD comparison
-
-ai_optimizer.py
-├── Bullet rewrites
-└── Summary improvements
-```
-
-## Environment Variables
+Requires Node.js 20+.
 
 ```bash
-# Required for LLM extraction
-OPENAI_API_KEY=sk-...
-
-# Optional
-OPENAI_BASE_URL=https://api.openai.com/v1  # Default
-OPENAI_MODEL=gpt-4o-mini                   # Default
+npm install
+npm run dev
 ```
 
-## Supported LLM Providers
+Open the local URL printed by Vite. Use `npm run build` to create the production app in `dist/`.
 
-- **OpenAI**: gpt-4o, gpt-4, gpt-3.5-turbo, gpt-4o-mini
-- **Anthropic**: Use `OPENAI_BASE_URL=https://api.anthropic.com/v1` + claude-opus-4-1, etc.
-- **Azure OpenAI**: Set `OPENAI_BASE_URL=https://{resource}.openai.azure.com/v1`
-- **Local/Self-hosted**: Point `OPENAI_BASE_URL` to any OpenAI-compatible endpoint
-- **Fallback**: If no API key, heuristic extraction still works
+## Workflow
 
-## Next Steps
+1. Enter contact information, a target title, a concise summary, and skills.
+2. Add experience, projects, and education. Write experience bullets as clear actions and outcomes; include numbers only when you can verify them.
+3. Paste a job description under **Job match** to see terms already present and terms you may want to address accurately.
+4. Review the live content checks and export a `.tex` file for compilation with a LaTeX engine.
 
-- [ ] Typst rendering support
-- [ ] HTML/CSS preview
-- [ ] Secure LaTeX Docker sandbox
-- [ ] Research/academic CV layouts
-- [ ] Job application workspace
-- [ ] Cover letter generation
-- [ ] Master profile with variants
-- [ ] Resume versioning
+Resume content is saved in this browser's local storage. **Export JSON** creates a portable data backup. The ATS readiness number is a transparent heuristic checklist, not a prediction from an applicant tracking system and not a promise of a 90+ score or an interview. The job-match percentage measures keyword overlap only.
+
+## Notes
+
+- No account, API key, or server is needed for the current editor.
+- The generated LaTeX uses a simple single-column structure and escapes user text.
+- The existing Python parser, storage, and rendering modules remain in the repository; the new Vite app is a standalone frontend and does not call those modules yet.
+- No project Markdown beyond this README was present when the Vite interface was started. Relevant earlier resume discussions informed the factual accuracy and tailoring guidance.

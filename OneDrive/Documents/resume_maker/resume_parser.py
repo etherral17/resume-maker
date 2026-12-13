@@ -348,42 +348,69 @@ Rules:
         return None
 
 
-def parse_multiple_resumes(files: List[Any], raw_text: str = "") -> Dict[str, Any]:
+def parse_multiple_resumes(files: List[Any], raw_text: str = "", current_resume: Dict[str, Any] | None = None) -> Dict[str, Any]:
     combined = []
-    for file in files or []:
+    candidates: Dict[str, Any] = {}
+
+    for index, file in enumerate(files or [], start=1):
         if file is None:
             continue
+
+        name = getattr(file, "name", f"resume-{index}")
+        suffix = name.lower().split(".")[-1] if "." in name else ""
+        raw = file.read()
+
+        if suffix == "json":
+            try:
+                payload = json.loads(raw.decode("utf-8", errors="ignore"))
+                if isinstance(payload, dict):
+                    key = re.sub(r"[^A-Za-z0-9_-]+", "-", name.rsplit(".", 1)[0]).strip("-") or f"resume-{index}"
+                    key = f"json:{key}"
+                    candidates[key] = payload
+                    continue
+            except Exception:
+                pass
+
+        file.seek(0)
         text = extract_text_from_file(file)
-        if text.strip():
-            combined.append(text)
+        if not text.strip():
+            continue
+
+        combined.append(text)
+        base_key = re.sub(r"[^A-Za-z0-9_-]+", "-", name.rsplit(".", 1)[0]).strip("-") or f"resume-{index}"
+        source_key = f"source:{base_key}"
+        heuristic = parse_resume_text(text)
+        candidates[source_key] = heuristic
+
+        llm_result = llm_extract_resume(text)
+        if llm_result:
+            candidates[f"llm:{base_key}"] = llm_result
 
     if raw_text.strip():
         combined.append(raw_text)
+        candidates["pasted"] = parse_resume_text(raw_text)
 
-    if not combined:
+    if current_resume:
+        candidates["current"] = current_resume
+
+    if not combined and not candidates:
         empty = parse_resume_text("")
-        return {"best": empty, "candidates": {"heuristic": empty}, "selected_key": "heuristic"}
+        return {"best": empty, "candidates": {"heuristic": empty}, "selected_key": "heuristic", "scores": {"heuristic": 0.0}}
 
-    merged = "\n\n".join(combined)
-    heuristic = parse_resume_text(merged)
-    candidates: Dict[str, Any] = {"heuristic": heuristic}
+    if combined:
+        merged = "\n\n".join(combined)
+        heuristic = parse_resume_text(merged)
+        candidates.setdefault("heuristic", heuristic)
+        llm_result = llm_extract_resume(merged)
+        if llm_result:
+            candidates.setdefault("llm", llm_result)
 
-    llm_result = llm_extract_resume(merged)
-    if llm_result:
-        candidates["llm"] = llm_result
-
-    if len(candidates) == 1:
-        selected_key = "heuristic"
-    else:
-        heuristic_score = score_candidate_resume(heuristic)
-        llm_score = score_candidate_resume(llm_result)
-        selected_key = "llm" if llm_score >= heuristic_score else "heuristic"
+    scores = {key: score_candidate_resume(value) for key, value in candidates.items()}
+    selected_key = max(scores, key=scores.get)
 
     return {
         "best": candidates[selected_key],
         "candidates": candidates,
         "selected_key": selected_key,
-        "scores": {
-            key: score_candidate_resume(value) for key, value in candidates.items()
-        },
+        "scores": scores,
     }

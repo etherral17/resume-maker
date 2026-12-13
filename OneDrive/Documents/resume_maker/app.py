@@ -74,15 +74,28 @@ with st.sidebar:
     
     st.divider()
     
+    current_pdf = render_pdf_bytes(st.session_state.resume, st.session_state.template)
+    current_name = st.session_state.resume.get("personal", {}).get("name", "resume") or "resume"
+    st.download_button(
+        "Download PDF",
+        current_pdf,
+        file_name=f"{current_name}.pdf",
+        mime="application/pdf",
+        width="stretch",
+        icon=":material/download:",
+    )
+
+    st.divider()
+    
     col1, col2 = st.columns(2)
     with col1:
-        if st.button("💾 Save", use_container_width=True):
+        if st.button("💾 Save", width="stretch"):
             resume_id = save_resume(st.session_state.resume, st.session_state.template)
             st.session_state.resume_id = resume_id
             st.success(f"✅ Saved (ID: {resume_id})")
     
     with col2:
-        if st.button("🔄 New", use_container_width=True):
+        if st.button("🔄 New", width="stretch"):
             st.session_state.resume = get_sample_resume()
             st.session_state.resume_id = None
             st.info("Started new resume")
@@ -139,21 +152,27 @@ with st.container():
         
         with col_upload:
             st.write("**Upload Files**")
-            uploaded_files = st.file_uploader("Multiple formats supported", type=["txt", "pdf", "docx", "md"], accept_multiple_files=True)
+            uploaded_files = st.file_uploader("Upload one resume or a set", type=["txt", "pdf", "docx", "md", "json"], accept_multiple_files=True)
         
         with col_paste:
             st.write("**Or Paste Text**")
             raw_resume_text = st.text_area("Resume content", height=220)
+
+        include_current = st.checkbox("Include the resume currently open in the editor", value=True)
         
         col_btn1, col_btn2 = st.columns(2)
         with col_btn1:
-            if st.button("🔍 Parse & Extract", use_container_width=True):
-                with st.spinner("Extracting..."):
-                    extracted = parse_multiple_resumes(uploaded_files, raw_resume_text)
+            if st.button("Parse & Extract", icon=":material/search:", width="stretch"):
+                with st.spinner("Extracting resumes..."):
+                    extracted = parse_multiple_resumes(
+                        uploaded_files,
+                        raw_resume_text,
+                        st.session_state.resume if include_current else None,
+                    )
                     st.session_state.imported_resume = extracted
                     st.session_state.selected_import_choice = extracted.get("selected_key", "heuristic")
                     st.session_state.resume = extracted["best"]
-                    st.success("✅ Extraction complete")
+                    st.success("Extraction complete")
 
         if st.session_state.imported_resume:
             st.divider()
