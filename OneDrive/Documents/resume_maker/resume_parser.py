@@ -315,10 +315,10 @@ Return ONLY valid JSON in this shape:
     "github": ""
   },
   "summary": "",
-  "skills": [{"category": "", "items": ["..."]}]},
+  "skills": [{"category": "", "items": ["..."]}],
   "experience": [{"company": "", "title": "", "location": "", "start": "", "end": "", "bullets": [{"text": "", "technologies": []}]}],
-  "education": [{"institution": "", "degree": "", "field": "", "start": "", "end": ""}]},
-  "projects": [{"name": "", "description": "", "technologies": []}]},
+  "education": [{"institution": "", "degree": "", "field": "", "start": "", "end": ""}],
+  "projects": [{"name": "", "description": "", "technologies": []}],
   "certifications": [""],
   "languages": [""],
   "achievements": [""],
@@ -405,6 +405,7 @@ def parse_multiple_resumes(files: List[Any], raw_text: str = "", current_resume:
         if llm_result:
             candidates.setdefault("llm", llm_result)
 
+    candidates = {key: normalize_resume(value) for key, value in candidates.items()}
     scores = {key: score_candidate_resume(value) for key, value in candidates.items()}
     selected_key = max(scores, key=scores.get)
 
@@ -413,4 +414,95 @@ def parse_multiple_resumes(files: List[Any], raw_text: str = "", current_resume:
         "candidates": candidates,
         "selected_key": selected_key,
         "scores": scores,
+    }
+
+
+def normalize_resume(resume: Dict[str, Any] | None) -> Dict[str, Any]:
+    """Normalize arbitrary heuristic, LLM, or JSON candidate data into the canonical resume shape."""
+    resume = resume if isinstance(resume, dict) else {}
+
+    def mapping(value: Any) -> Dict[str, Any]:
+        return value if isinstance(value, dict) else {}
+
+    def string_list(value: Any) -> List[Any]:
+        return value if isinstance(value, list) else []
+
+    personal = mapping(resume.get("personal"))
+    normalized_personal = {
+        "name": str(personal.get("name") or ""),
+        "title": str(personal.get("title") or ""),
+        "email": str(personal.get("email") or ""),
+        "phone": str(personal.get("phone") or ""),
+        "location": str(personal.get("location") or ""),
+        "website": str(personal.get("website") or ""),
+        "linkedin": str(personal.get("linkedin") or ""),
+        "github": str(personal.get("github") or ""),
+    }
+
+    skills: List[Dict[str, Any]] = []
+    for group in string_list(resume.get("skills")):
+        if isinstance(group, dict):
+            items = group.get("items", [])
+            if not isinstance(items, list):
+                items = []
+            skills.append({"category": str(group.get("category") or "Skills"), "items": [str(item) for item in items]})
+
+    experience: List[Dict[str, Any]] = []
+    for entry in string_list(resume.get("experience")):
+        if not isinstance(entry, dict):
+            continue
+        bullets: List[Dict[str, Any]] = []
+        for bullet in string_list(entry.get("bullets")):
+            if isinstance(bullet, dict):
+                tech = bullet.get("technologies", [])
+                if not isinstance(tech, list):
+                    tech = []
+                bullets.append({"text": str(bullet.get("text") or ""), "technologies": [str(item) for item in tech]})
+            elif isinstance(bullet, str) and bullet.strip():
+                bullets.append({"text": bullet.strip(), "technologies": []})
+        experience.append({
+            "company": str(entry.get("company") or ""),
+            "title": str(entry.get("title") or ""),
+            "location": str(entry.get("location") or ""),
+            "start": str(entry.get("start") or ""),
+            "end": str(entry.get("end") or ""),
+            "bullets": bullets,
+        })
+
+    education: List[Dict[str, Any]] = []
+    for entry in string_list(resume.get("education")):
+        if not isinstance(entry, dict):
+            continue
+        education.append({
+            "institution": str(entry.get("institution") or entry.get("school") or ""),
+            "degree": str(entry.get("degree") or ""),
+            "field": str(entry.get("field") or ""),
+            "start": str(entry.get("start") or ""),
+            "end": str(entry.get("end") or ""),
+        })
+
+    projects: List[Dict[str, Any]] = []
+    for entry in string_list(resume.get("projects")):
+        if not isinstance(entry, dict):
+            continue
+        tech = entry.get("technologies", [])
+        if not isinstance(tech, list):
+            tech = []
+        projects.append({
+            "name": str(entry.get("name") or ""),
+            "description": str(entry.get("description") or ""),
+            "technologies": [str(item) for item in tech],
+        })
+
+    return {
+        "personal": normalized_personal,
+        "summary": str(resume.get("summary") or ""),
+        "skills": skills,
+        "experience": experience,
+        "education": education,
+        "projects": projects,
+        "certifications": [str(item) for item in string_list(resume.get("certifications"))],
+        "languages": [str(item) for item in string_list(resume.get("languages"))],
+        "achievements": [str(item) for item in string_list(resume.get("achievements"))],
+        "publications": [str(item) for item in string_list(resume.get("publications"))],
     }

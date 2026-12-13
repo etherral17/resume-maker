@@ -1,20 +1,29 @@
 @echo off
-REM Resume Engineering Platform - Quick Start (Windows)
+setlocal
+cd /d "%~dp0"
 
-REM 1. Create Python environment (optional)
-REM python -m venv venv
-REM venv\Scripts\activate
+if exist ".venv\Scripts\python.exe" (
+    set "PYTHON=.venv\Scripts\python.exe"
+) else (
+    set "PYTHON=python"
+)
 
-REM 2. Install dependencies
-pip install -r requirements.txt
+echo Installing Python and Node dependencies...
+%PYTHON% -m pip install -r requirements.txt
+if errorlevel 1 goto :error
+call npm install
+if errorlevel 1 goto :error
 
-REM 3. Configure LLM (optional but recommended)
-REM set OPENAI_API_KEY=sk-your-key-here
-REM Or use Anthropic:
-REM set OPENAI_BASE_URL=https://api.anthropic.com/v1
-REM set OPENAI_MODEL=claude-opus-4-1
+start "Resume API" cmd /k "cd /d "%~dp0" && "%PYTHON%" -m uvicorn backend_api:app --host 127.0.0.1 --port 8000"
+timeout /t 2 /nobreak >nul
+start "Resume Frontend" cmd /k "cd /d "%~dp0" && npm run dev"
 
-REM 4. Run the app
-python -m streamlit run app.py
+echo.
+echo Resume Studio is starting.
+echo Frontend: http://localhost:5173
+start http://localhost:5173
+exit /b 0
 
-REM App will open at http://localhost:8501
+:error
+echo Setup failed. Check the Python, pip, or npm output above.
+exit /b 1

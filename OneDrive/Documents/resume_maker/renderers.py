@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
@@ -72,40 +73,84 @@ def render_pdf_bytes(resume: dict, template: str = "ATS Classic") -> bytes:
         "small": ParagraphStyle(name="Small", fontName="Helvetica", fontSize=9, leading=11, spaceAfter=3),
     }
 
-    personal = resume.get("personal", {})
+    personal = resume.get("personal", {}) if isinstance(resume.get("personal", {}), dict) else {}
     story = []
-    story.append(Paragraph(f"<b>{personal.get('name', 'Your Name')}</b>", styles["title"]))
-    story.append(Paragraph(f"<i>{personal.get('title', 'Your Title')}</i>", styles["small"]))
-    story.append(Paragraph(f"{personal.get('email', '')} | {personal.get('phone', '')} | {personal.get('location', '')}", styles["small"]))
+    story.append(Paragraph(f"<b>{_pdf_text(personal.get('name', 'Your Name'))}</b>", styles["title"]))
+    story.append(Paragraph(f"<i>{_pdf_text(personal.get('title', 'Your Title'))}</i>", styles["small"]))
+    contact = " | ".join(_pdf_text(v) for v in [personal.get("email", ""), personal.get("phone", ""), personal.get("location", "")] if v)
+    if contact:
+        story.append(Paragraph(contact, styles["small"]))
 
     story.append(Spacer(1, 0.12 * inch))
-    story.append(Paragraph("<b>Summary</b>", styles["heading"]))
-    story.append(Paragraph(resume.get("summary", ""), styles["body"]))
+    if resume.get("summary"):
+        story.append(Paragraph("<b>Summary</b>", styles["heading"]))
+        story.append(Paragraph(_pdf_text(resume.get("summary", "")), styles["body"]))
 
-    story.append(Paragraph("<b>Skills</b>", styles["heading"]))
-    for group in resume.get("skills", []):
-        items = ", ".join(group.get("items", []))
-        story.append(Paragraph(f"<b>{group.get('category', 'Skills')}</b>: {items}", styles["body"]))
+    if resume.get("skills"):
+        story.append(Paragraph("<b>Skills</b>", styles["heading"]))
+        for group in resume.get("skills", []):
+            if not isinstance(group, dict):
+                continue
+            items = ", ".join(_pdf_text(item) for item in group.get("items", []) if item)
+            story.append(Paragraph(f"<b>{_pdf_text(group.get('category', 'Skills'))}</b>: {items}", styles["body"]))
 
-    story.append(Paragraph("<b>Experience</b>", styles["heading"]))
-    for exp in resume.get("experience", []):
-        story.append(Paragraph(f"<b>{exp.get('title', '')}</b> — {exp.get('company', '')} | {exp.get('start', '')} - {exp.get('end', '')}", styles["body"]))
-        story.append(Paragraph(f"{exp.get('location', '')}", styles["small"]))
-        bullet_items = []
-        for bullet in exp.get("bullets", []):
-            technology_text = ", ".join(bullet.get("technologies", []))
-            text = bullet.get("text", "")
-            if technology_text:
-                text = f"{text} [{technology_text}]"
-            bullet_items.append(ListItem(Paragraph(text, styles["body"])))
-        story.append(ListFlowable(bullet_items, bulletType='bullet', leftIndent=18, bulletIndent=12, spaceBefore=4, spaceAfter=4))
+    if resume.get("experience"):
+        story.append(Paragraph("<b>Experience</b>", styles["heading"]))
+        for exp in resume.get("experience", []):
+            if not isinstance(exp, dict):
+                continue
+            dates = " - ".join(_pdf_text(v) for v in [exp.get("start", ""), exp.get("end", "")] if v)
+            story.append(Paragraph(f"<b>{_pdf_text(exp.get('title', ''))}</b> - {_pdf_text(exp.get('company', ''))}{' | ' + dates if dates else ''}", styles["body"]))
+            if exp.get("location"):
+                story.append(Paragraph(_pdf_text(exp.get("location", "")), styles["small"]))
+            bullet_items = []
+            for bullet in exp.get("bullets", []) if isinstance(exp.get("bullets", []), list) else []:
+                text = bullet.get("text", "") if isinstance(bullet, dict) else bullet
+                technologies = bullet.get("technologies", []) if isinstance(bullet, dict) else []
+                technology_text = ", ".join(_pdf_text(item) for item in technologies if item)
+                escaped_text = _pdf_text(text)
+                if technology_text:
+                    escaped_text = f"{escaped_text} [{technology_text}]"
+                bullet_items.append(ListItem(Paragraph(escaped_text, styles["body"])))
+            if bullet_items:
+                story.append(ListFlowable(bullet_items, bulletType="bullet", leftIndent=18, bulletIndent=12, spaceBefore=4, spaceAfter=4))
 
-    story.append(Paragraph("<b>Projects</b>", styles["heading"]))
-    for project in resume.get("projects", []):
-        story.append(Paragraph(f"<b>{project.get('name', '')}</b>", styles["body"]))
-        story.append(Paragraph(project.get("description", ""), styles["body"]))
-        if project.get("technologies"):
-            story.append(Paragraph(f"Technologies: {', '.join(project.get('technologies', []))}", styles["small"]))
+    if resume.get("projects"):
+        story.append(Paragraph("<b>Projects</b>", styles["heading"]))
+        for project in resume.get("projects", []):
+            if not isinstance(project, dict):
+                continue
+            story.append(Paragraph(f"<b>{_pdf_text(project.get('name', ''))}</b>", styles["body"]))
+            if project.get("description"):
+                story.append(Paragraph(_pdf_text(project.get("description", "")), styles["body"]))
+            if project.get("technologies"):
+                story.append(Paragraph(f"Technologies: {_pdf_text(', '.join(str(v) for v in project['technologies']))}", styles["small"]))
+
+    if resume.get("education"):
+        story.append(Paragraph("<b>Education</b>", styles["heading"]))
+        for education in resume.get("education", []):
+            if not isinstance(education, dict):
+                continue
+            institution = education.get("institution") or education.get("school") or ""
+            degree = education.get("degree") or ""
+            field = education.get("field") or ""
+            dates = " - ".join(_pdf_text(v) for v in [education.get("start", ""), education.get("end", "")] if v)
+            degree_field = ", ".join(_pdf_text(v) for v in [degree, field] if v)
+            story.append(Paragraph(f"<b>{_pdf_text(institution)}</b>{' - ' + degree_field if degree_field else ''}{' | ' + dates if dates else ''}", styles["body"]))
+
+    certifications = [str(v) for v in resume.get("certifications", []) if v]
+    if certifications:
+        story.append(Paragraph("<b>Certifications</b>", styles["heading"]))
+        story.append(Paragraph(_pdf_text(", ".join(certifications)), styles["body"]))
+
+    languages = [str(v) for v in resume.get("languages", []) if v]
+    if languages:
+        story.append(Paragraph("<b>Languages</b>", styles["heading"]))
+        story.append(Paragraph(_pdf_text(", ".join(languages)), styles["body"]))
 
     doc.build(story)
     return buffer.getvalue()
+
+
+def _pdf_text(value: Any) -> str:
+    return escape(str(value or ""))

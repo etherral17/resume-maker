@@ -1,22 +1,21 @@
 #!/bin/bash
+set -e
+cd "$(dirname "$0")"
 
-# Resume Engineering Platform - Quick Start
+if [ -x "./.venv/bin/python" ]; then
+  PYTHON="./.venv/bin/python"
+else
+  PYTHON="python3"
+fi
 
-# 1. Create Python environment (optional)
-# python -m venv venv
-# source venv/bin/activate (on macOS/Linux)
-# .\venv\Scripts\activate (on Windows)
+echo "Installing Python dependencies..."
+"$PYTHON" -m pip install -r requirements.txt
 
-# 2. Install dependencies
-pip install -r requirements.txt
+echo "Installing Node dependencies..."
+npm install
 
-# 3. Configure LLM (optional but recommended)
-export OPENAI_API_KEY=sk-your-key-here
-# Or use Anthropic:
-# export OPENAI_BASE_URL=https://api.anthropic.com/v1
-# export OPENAI_MODEL=claude-opus-4-1
+"$PYTHON" -m uvicorn backend_api:app --host 127.0.0.1 --port 8000 &
+API_PID=$!
+trap 'kill "$API_PID" 2>/dev/null || true' EXIT
 
-# 4. Run the app
-streamlit run app.py
-
-# App will open at http://localhost:8501
+npm run dev
